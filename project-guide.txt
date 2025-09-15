@@ -1,0 +1,77 @@
+=====================================
+  GUIA DO PROJETO: OBSERVABILIDADE EM GO COM OPENTELEMETRY
+=====================================
+- Este guia detalha a arquitetura e o código de um sistema de microsserviços em Go instrumentado com OpenTelemetry. O objetivo é entender como cada peça se conecta para fornecer uma visão completa (observabilidade) do sistema.
+
+-------------------------------------
+  VISÃO GERAL DA ARQUITETURA
+-------------------------------------
+- O sistema consiste em:
+  * 3 Microsserviços (`goapp`, `goapp2`, `goapp3`): Simulam uma cadeia de chamadas (`goapp` -> `goapp2` -> `goapp3`).
+  * 1 Coletor OpenTelemetry (`otel-collector`): Recebe, processa e exporta todos os dados de telemetria.
+  * 3 Backends de Observabilidade:
+    - `Jaeger`: Para visualização de traces distribuídos.
+    - `Zipkin`: Outra ferramenta para visualização de traces.
+    - `Prometheus`: Para armazenamento e consulta de métricas.
+
+- O fluxo de dados é: `Go Apps` -> `OTel Collector` -> `Jaeger/Zipkin/Prometheus`.
+
+=====================================
+  ANÁLISE DOS ARQUIVOS DE CONFIGURAÇÃO
+=====================================
+
+-------------------------------------
+  1. O Orquestrador: `docker-compose.yaml`
+-------------------------------------
+- Este arquivo define e conecta todos os serviços necessários para rodar o ambiente completo.
+
+-- SERVIÇOS DE BACKEND --
+  jaeger-all-in-one:
+    # Roda o Jaeger, uma ferramenta para visualizar traces.
+    ports:
+      - "16686:16686" # Porta da interface web do Jaeger.
+      - "14268"       # Porta para receber traces no formato Jaeger.
+  
+  zipkin-all-in-one:
+    # Roda o Zipkin, outra ferramenta popular para traces.
+    ports:
+      - "9411:9411" # Porta da UI e API do Zipkin.
+
+  prometheus:
+    # Roda o Prometheus, o banco de dados de métricas.
+    volumes:
+      # Monta nosso arquivo de configuração dentro do container.
+      - ./.docker/prometheus.yaml:/etc/prometheus/prometheus.yml
+    ports:
+      - "9090:9090" # Porta da interface web do Prometheus.
+
+-- O COLETOR --
+  otel-collector:
+    # Roda o Coletor OpenTelemetry, o cérebro da nossa pipeline de telemetria.
+    command: ["--config=/etc/otel-collector-config.yaml"] # Diz ao coletor para usar nosso arquivo de config.
+    volumes:
+      - ./.docker/otel-collector-config.yaml:/etc/otel-collector-config.yaml
+    ports:
+      - "4317:4317" # Porta principal para receber dados via OTLP gRPC (é aqui que nossas apps Go vão se conectar).
+      - "8888:8888" # Porta onde o coletor expõe métricas para o Prometheus.
+
+-- AS APLICAÇÕES GO --
+  goapp:
+    # Define nosso primeiro microsserviço.
+    build:
+      context: . # Constrói a imagem Docker a partir do Dockerfile na raiz.
+    environment:
+      # OTEL_SERVICE_NAME: Identifica o nome do serviço nos traces. ESSENCIAL.
+      - OTEL_SERVICE_NAME=microservice-demo
+      # OTEL_EXPORTER_OTLP_ENDPOINT: Diz ao SDK do OTel para onde enviar os dados.
+      # Aponta para o nosso coletor na porta gRPC.
+      - OTEL_EXPORTER_OTLP_ENDPOINT=otel-collector:4317
+      # EXTERNAL_CALL_URL: Define qual o próximo serviço na cadeia de chamadas.
+      - EXTERNAL_CALL_URL=http://goapp2:8181
+    ports:
+      - "8080:8080"
+    depends_on:
+      # Garante que os serviços de backend e o coletor iniciem antes da aplicação.
+      - otel-collector
+      - jaeger-all-in-one
+# Os serviços `goapp2` e `goapp3` seguem a mesma lógica, apenas mudando os nomes e portas.

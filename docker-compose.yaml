@@ -1,0 +1,114 @@
+services:
+  jaeger-all-in-one: # Roda o Jaeger, uma ferramenta para visualizar traces.
+    image: jaegertracing/all-in-one:latest
+    restart: always # Garante que o container reinicie automaticamente se falhar.
+    ports:
+      - "16686:16686" # Porta da interface web do Jaeger. acessível via navegador.
+      - "14268" # Porta do gRPC, receber traces no formato Jaeger (thrift HTTP).
+      - "14250" # Porta do Zipkin , receber traces no formato Jaeger (thrift compact)
+
+  zipkin-all-in-one: # Roda o Zipkin, outra ferramenta popular para traces.
+    image: openzipkin/zipkin:latest
+    restart: always
+    ports:
+      - "9411:9411" # Porta da UI e API do Zipkin.  acessível via navegador.
+
+  prometheus: # Roda o Prometheus, o banco de dados de séries temporais para métricas.
+    container_name: prometheus
+    image: prom/prometheus:latest
+    restart: always
+    volumes: # Monta nosso arquivo de configuração dentro do container.
+      # Isso permite que o Prometheus saiba quais alvos "raspar" (scrape) para coletar métricas.
+      - ./.docker/prometheus.yaml:/etc/prometheus/prometheus.yml
+    ports:
+      - "9090:9090" # Porta da interface web do Prometheus. acessível via navegador.
+
+  otel-collector: # Roda o Coletor OpenTelemetry, o cérebro da nossa pipeline de telemetria
+    image: otel/opentelemetry-collector:latest
+    restart: always
+    command: ["--config=/etc/otel-collector-config.yaml"] # Diz ao coletor para usar nosso arquivo de config.
+    volumes:
+      - ./.docker/otel-collector-config.yaml:/etc/otel-collector-config.yaml
+    ports:
+      - "1888:1888" # Porta para o pprof extension (ferramenta de profiling).
+      - "8888:8888" # Porta onde o próprio coletor expõe suas métricas internas para o Prometheus.
+      - "8889:8889" # Porta onde o coletor expõe métricas *recebidas das aplicações* para o Prometheus (via exportador prometheus).
+      - "13133:13133" # health_check extension
+      - "4317:4317" # OTLP gRPC receiver. Porta principal para receber dados via OTLP gRPC (é aqui que nossas apps Go vão se conectar).
+      - "55679:55679" # Porta para o zpages extension (ferramenta de depuração).
+
+  grafana:
+    container_name: grafana
+    image: grafana/grafana:latest
+    restart: always
+    ports:
+      - "3001:3000"
+
+  goapp: # Define nosso primeiro microsserviço.
+    container_name: goapp
+    build:
+      context: . # Constrói a imagem Docker a partir do Dockerfile na raiz.
+    environment:
+      - TITLE=Microservice Demo # Título para a página web do serviço.
+      - CONTENT=This is a demo of a microservice # Conteúdo inicial da página.
+      - BACKGROUND_COLOR=green # Cor de fundo da página.
+      - RESPONSE_TIME=1000 # Tempo de resposta simulado em milissegundos.
+      - EXTERNAL_CALL_URL=http://goapp2:8181 # URL para a qual este serviço fará uma chamada externa (próximo serviço na cadeia).
+      - EXTERNAL_CALL_METHOD=GET # Método HTTP para a chamada externa.
+      - REQUEST_NAME_OTEL=microservice-demo-request # Nome para o span principal do OpenTelemetry.
+
+      - OTEL_SERVICE_NAME=microservice-demo # Nome do serviço para o OpenTelemetry. ESSENCIAL para identificar o serviço nos traces.
+      - OTEL_EXPORTER_OTLP_ENDPOINT=otel-collector:4317 # Diz ao SDK do OTel para onde enviar os dados. Aponta para o nosso container 'otel-collector' na porta 4317 coletor na porta gRPC.
+      - HTTP_PORT=:8080
+    ports:
+      - "8080:8080"
+    depends_on: # Garante que os serviços de backend e o coletor iniciem antes da aplicação.
+      - jaeger-all-in-one
+      - zipkin-all-in-one
+      - prometheus
+      - otel-collector
+
+  # Os serviços `goapp2` e `goapp3` seguem a mesma lógica, apenas mudando os nomes e portas.
+  goapp2:
+    container_name: goapp2
+    build:
+      context: .
+    environment:
+      - TITLE=Microservice Demo 2
+      - CONTENT=This is a demo of a microservice
+      - BACKGROUND_COLOR=blue
+      - EXTERNAL_CALL_URL=http://goapp3:8282
+      - EXTERNAL_CALL_METHOD=GET
+      - RESPONSE_TIME=2000
+      - REQUEST_NAME_OTEL=microservice-demo2-request
+      - OTEL_SERVICE_NAME=microservice-demo2
+      - OTEL_EXPORTER_OTLP_ENDPOINT=otel-collector:4317
+      - HTTP_PORT=:8181
+    ports:
+      - "8181:8181"
+    depends_on:
+      - jaeger-all-in-one
+      - zipkin-all-in-one
+      - prometheus
+      - otel-collector
+
+  goapp3:
+    container_name: goapp3
+    build:
+      context: .
+    environment:
+      - TITLE=Microservice Demo 3
+      - CONTENT=This is a demo of a microservice
+      - BACKGROUND_COLOR=green
+      - RESPONSE_TIME=2000
+      - REQUEST_NAME_OTEL=microservice-demo3-request
+      - OTEL_SERVICE_NAME=microservice-demo3
+      - OTEL_EXPORTER_OTLP_ENDPOINT=otel-collector:4317
+      - HTTP_PORT=:8282
+    ports:
+      - "8282:8282"
+    depends_on:
+      - jaeger-all-in-one
+      - zipkin-all-in-one
+      - prometheus
+      - otel-collector

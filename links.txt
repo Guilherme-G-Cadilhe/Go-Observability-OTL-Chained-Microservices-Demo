@@ -1,0 +1,2 @@
+https://opentelemetry.io/docs/languages/go/
+https://github.com/open-telemetry/opentelemetry-go-contrib

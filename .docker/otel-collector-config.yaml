@@ -1,0 +1,47 @@
+receivers: # Define os "portos de entrada" onde o coletor escuta por dados.
+  otlp: # OTLP (OpenTelemetry Protocol) é o protocolo padrão para enviar telemetria.
+    protocols:
+      grpc: # Especifica que ele vai escutar na porta gRPC (4317, como vimos no docker-compose)
+        endpoint: 0.0.0.0:4317
+
+exporters: # Define os "portos de saída" para onde o coletor enviará os dados processados.
+  prometheus: # Exportador que converte métricas OTel para o formato Prometheus.
+    endpoint: "0.0.0.0:8889" # Uma porta interna onde o Prometheus pode buscar (scrape) as métricas. O Prometheus será configurado para coletar dados desta porta.
+    const_labels: # Rótulos constantes que serão adicionados a todas as métricas exportadas por este exportador.
+      label1: value1 # Exemplo de rótulo constante.
+
+  debug: #  imprime os dados no console do coletor. Ótimo para debug.
+    verbosity: detailed # Define o nível de detalhe da saída (pode ser basic, normal, detailed).
+
+  zipkin: # Exportador para o Zipkin.
+    endpoint: "http://zipkin-all-in-one:9411/api/v2/spans" # Aponta para a API do container do Zipkin.
+    format: proto # Formato dos dados enviados (Protocol Buffers).
+
+  otlp: # Exportador OTLP, que usaremos para enviar ao Jaeger.
+    endpoint: jaeger-all-in-one:4317 # Aponta para a porta OTLP do Jaeger.
+    tls:
+      insecure: true # Desabilita TLS para comunicação local dentro do ambiente Docker.
+      # Em produção, você normalmente usaria TLS para segurança.
+
+processors: # Define como os dados são manipulados entre a recepção e a exportação.
+  batch: # Usa o processador de batch, que agrupa spans e métricas antes de exportar.
+  # Isso melhora a performance e a compressão, reduzindo o número de envios.
+
+extensions:
+  health_check:
+  pprof: # Extensão para profiling (análise de performance) do coletor.
+    endpoint: :1888
+  zpages: # Extensão para depuração e introspecção do coletor.
+    endpoint: :55679
+
+service: # A seção service é onde "ligamos os canos" da pipeline.
+  extensions: [pprof, zpages, health_check] # Habilita os canos de pprof e zpages.
+  pipelines:
+    traces: # Define a pipeline para TRACES.
+      receivers: [otlp] # Entrada: recebe dados OTLP das nossas apps.
+      processors: [batch] # Meio: agrupa spans antes de exportar. processa em lotes.
+      exporters: [debug, zipkin, otlp] # Saída: envia para o console, Zipkin e Jaeger!
+    metrics: # Define a pipeline para MÉTRICAS.
+      receivers: [otlp] # Entrada: recebe dados OTLP das nossas apps.
+      processors: [batch] # Meio: agrupa spans antes de exportar. processa em lotes.
+      exporters: [debug, prometheus] # Saída: envia para o console e para o Prometheus.
