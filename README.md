@@ -152,7 +152,7 @@ Go-OpenTelemetry-Observability-Microservices-Demo/
 └── go.mod # Dependências do projeto Go
 ```
 
-🐛 Troubleshooting
+## 🐛 Troubleshooting
 
 **Sem traces no Jaeger/Zipkin**
 
@@ -166,7 +166,8 @@ Go-OpenTelemetry-Observability-Microservices-Demo/
 - Verifique o prometheus.yaml para garantir que os alvos de scrape estão configurados corretamente.
 - Confirme se o Grafana está configurado com http://prometheus:9090 como data source.
 
-📚 Aprendizado
+## 📚 Aprendizado
+
 Este projeto é uma excelente demonstração de:
 
 - **Microserviços em Go:** Construção de aplicações distribuídas e sua comunicação.
